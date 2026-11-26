@@ -32,10 +32,16 @@
 
 ### Exercise 1.2: Kết quả gọi bản `develop`
 ```bash
-curl -X POST "http://localhost:8000/ask?question=Hello"
+curl -i -X POST "http://localhost:8000/ask?question=Hello"
 ```
-```json
-Agent đang hoạt động tốt! (mock response) Hỏi thêm câu hỏi đi nhé.
+```http
+HTTP/1.1 200 OK
+date: Thu, 26 Nov 2026 08:01:12 GMT
+server: uvicorn
+content-length: 103
+content-type: application/json
+
+{"answer":"Tôi là AI agent được deploy lên cloud. Câu hỏi của bạn đã được nhận."}
 ```
 
 ### Exercise 1.3: Bảng so sánh Develop vs Production
@@ -123,29 +129,36 @@ X-XSS-Protection: 1; mode=block
 
 ## Part 3: Cloud Deployment (CP6 — Deploy Agent Part 6)
 
-### Exercise 3.1 / 3.2: Thông tin Deploy lên Railway hoặc Render
-- **Nền tảng chọn:** Railway / Render
-- **Public URL:** `https://...`
+### Exercise 3.1 / 3.2: Thông tin Deploy lên Render
+- **Nền tảng chọn:** Render (Web Service — Docker runtime, Root Directory: `06-lab-complete`)
+- **Public URL:** `https://k5-l3b-day14-vuxuanbach-2a202603803-3ydt.onrender.com`
 - **Screenshots:**
   - `screenshots/dashboard.png`
   - `screenshots/running.png`
   - `screenshots/test.png`
 
-**Kết quả 4 lệnh tự kiểm trên URL public:**
-```bash
-# /health -> 200
-# /ready  -> 200
-# /ask (không key) -> 401
-# /ask (có key)    -> 200
+**Kết quả 4 lệnh tự kiểm trên URL public (`BASE=https://k5-l3b-day14-vuxuanbach-2a202603803-3ydt.onrender.com`):**
+```text
+$ curl -sS -o /dev/null -w '%{http_code}\n' "$BASE/health"
+200
+$ curl -sS -o /dev/null -w '%{http_code}\n' "$BASE/ready"
+200
+$ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$BASE/ask" -H 'Content-Type: application/json' -d '{"question":"Hello"}'
+401
+$ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$BASE/ask" -H 'Content-Type: application/json' -H "X-API-Key: $AGENT_API_KEY" -d '{"question":"Hello"}'
+200
 ```
 
 ### So sánh `railway.toml` và `render.yaml`
-*(Khác nhau ở điểm nào, cấu trúc/cơ chế khai báo service & env/secret khác nhau ra sao, vì sao)*
-- ...
+- **Định dạng & Mục tiêu:** `railway.toml` dùng định dạng **TOML** tối giản, chỉ cấu hình build (`[build] builder = "DOCKERFILE"`) và healthcheck (`[deploy] healthcheckPath = "/health"`). Trong khi đó `render.yaml` dùng định dạng **YAML** theo mô hình **Blueprint (Infrastructure as Code)**, mô tả trọn vẹn cả service (`type: web`, `runtime: docker`, `name`, `healthCheckPath`) trong một file.
+- **Quản lý biến môi trường & Secret:** Với Railway, biến môi trường và Redis được tạo và liên kết trực tiếp trên Dashboard/CLI (`railway variables set`, `${{Redis.REDIS_URL}}`). Với Render, `render.yaml` cho phép khai báo sẵn danh sách `envVars` ngay trong file config và hỗ trợ `generateValue: true` (tự sinh secret ngẫu nhiên) hoặc `sync: false` (nhắc người dùng tự nhập secret trên Dashboard để không bao giờ lưu secret vào Git).
 
 ### Exercise 3.3: Pipeline CI/CD trên Google Cloud Run
-*(Đọc `03-cloud-deployment/production-cloud-run/cloudbuild.yaml` và `service.yaml`, viết 3–5 dòng mô tả các bước của pipeline)*
-- ...
+Đọc `03-cloud-deployment/production-cloud-run/cloudbuild.yaml` và `service.yaml`, pipeline CI/CD tự động chạy khi push lên nhánh `main` qua 4 bước tuần tự:
+1. **`test`:** Chạy unit test bằng `pytest` bên trong container `python:3.11-slim`.
+2. **`build`:** Build Docker image gắn tag `$COMMIT_SHA` và `latest` (tận dụng `--cache-from` để tăng tốc).
+3. **`push`:** Đẩy Docker image vừa build lên Google Container Registry (`gcr.io/$PROJECT_ID/ai-agent`).
+4. **`deploy`:** Triển khai lên Cloud Run (`asia-southeast1`, `min-instances=1`, `max-instances=10`, RAM `512Mi`, CPU `1`), inject secret từ Google Secret Manager, và dùng `service.yaml` để cấu hình `livenessProbe` (`/health`) cùng `startupProbe` (`/ready`).
 
 ---
 
@@ -298,14 +311,16 @@ Total messages: 10
 
 ## Ghi chú Part 7 (CP7 & CP8)
 *(Phần Benchmark & Observability được báo cáo chi tiết trong `BENCHMARK_REPORT.md`, kèm file trong `reports/`, `benchmark-results/` và 4 ảnh trong `screenshots/`)*
-- [ ] `BENCHMARK_REPORT.md`
-- [ ] `reports/load_v2_c1.json` ... `load_v2_c100.json`, `load_v2_slow_*.json`, `eval_v1.json`, `eval_v2.json`, `eval_v2_fixed.json`
-- [ ] `benchmark-results/scale_1_stats.csv`, `scale_3_stats.csv`
-- [ ] `screenshots/grafana-dashboard.png`, `jaeger-slow-trace.png`, `jaeger-error-trace.png`, `prometheus-alert-firing.png`
+- [x] `BENCHMARK_REPORT.md`
+- [x] `reports/load_v2_c1.json` ... `load_v2_c100.json`, `load_v2_slow_*.json`, `eval_v1.json`, `eval_v2.json`, `eval_v2_fixed.json`
+- [x] `benchmark-results/scale_1_stats.csv`, `scale_3_stats.csv`
+- [x] `screenshots/grafana-dashboard.png`, `jaeger-slow-trace.png`, `jaeger-error-trace.png`, `prometheus-alert-firing.png`
 
 ---
 
 ## AI Log (Bắt buộc nếu có dùng AI theo `RULES.md`)
 | Thời điểm / Phần | Đã hỏi AI nội dung gì | AI trả lời / gợi ý gì | Tự sửa & tự kiểm tra lại thế nào |
 |------------------|------------------------|------------------------|----------------------------------|
-| | | | |
+| Part 1–5 (CP1–CP4) | Giải thích khái niệm 12-Factor, Docker layer cache, API Security (401/429/402), Stateless Redis | Giải thích cơ chế, lưu ý khác biệt của lớp K5 (query param, `/auth/token`, `-p` cho Compose) | Tự chạy từng ví dụ, đo `docker images`, test `curl -i`, chạy `test_stateless.py` với `--scale agent=3` |
+| Part 6 (CP5) | Hướng dẫn hoàn thiện các `TODO` trong `06-lab-complete/` | Gợi ý triển khai `config.py`, `auth.py`, `redis_client.py`, `rate_limiter.py`, `cost_guard.py`, `Dockerfile` multi-stage, `docker-compose.yml`, `railway.toml`/`render.yaml` | Tự chạy `python check_production_ready.py` (có Docker) xác nhận đạt **`PASS 12/12` (43/43 checks passed)** |
+| Part 3 & Part 7 (CP6–CP8) | Hướng dẫn deploy Render, sửa lỗi `Dockerfile` ở `benchmark-observability/production`, giải thích số liệu & trace | Phát hiện thiếu `PYTHONUSERBASE`/`PYTHONPATH` trong `Dockerfile` mẫu, hướng dẫn `KNOWLEDGE_BASE` cho 2 câu eval sai | Tự deploy lên Render (`200/200/401/200`), chạy `eval_v2_fixed.json` đạt `23/23`, chạy Locust headless, chụp Grafana/Jaeger/Prometheus |
